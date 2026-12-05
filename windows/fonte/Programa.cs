@@ -663,14 +663,64 @@ namespace XerifeDesk
             return t.IndexOf("Asleep") >= 0 || t.IndexOf("Dozing") >= 0;
         }
 
+        // confere se o Desk está na tela virtual (lê o dumpsys inteiro aqui no PC, sem depender do grep do celular)
         static bool DeskNaTela(string serial, string tela)
         {
-            string a = Adb.Shell(serial, "dumpsys activity activities | grep -E 'Display #|ResumedActivity|topResumedActivity|Hist  #'", 10000);
-            int i = a.IndexOf("Display #" + tela + " ");
-            if (i < 0) return false;
-            int f = a.IndexOf("Display #", i + 10);
-            string bloco = f > 0 ? a.Substring(i, f - i) : a.Substring(i);
-            return bloco.IndexOf(PAC + "/.Desk") >= 0;
+            string a = Adb.Shell(serial, "dumpsys activity activities", 15000).Replace("\r", "");
+            bool temDesk = a.IndexOf(PAC + "/.Desk") >= 0 || a.IndexOf(PAC + "/" + PAC + ".Desk") >= 0;
+            if (!temDesk) return false;
+            MatchCollection ms = Regex.Matches(a, "Display #(\\d+)");
+            if (ms.Count == 0) return true;   // formato diferente neste Android: basta o Desk estar aberto
+            for (int j = 0; j < ms.Count; j++)
+            {
+                if (ms[j].Groups[1].Value != tela) continue;
+                int i = ms[j].Index;
+                int f = j + 1 < ms.Count ? ms[j + 1].Index : a.Length;
+                string bloco = a.Substring(i, f - i);
+                if (bloco.IndexOf(PAC + "/.Desk") >= 0 || bloco.IndexOf(PAC + "/" + PAC + ".Desk") >= 0) return true;
+            }
+            // alguns aparelhos agrupam por tarefa: confere também a janela do Desk na tela pelo gerenciador de janelas
+            string w = Adb.Shell(serial, "dumpsys window windows", 15000).Replace("\r", "");
+            foreach (Match m in Regex.Matches(w, "Window\\{[^}]*" + Regex.Escape(PAC) + "/[^}]*\\}[\\s\\S]{0,1500}?displayId=(\\d+)"))
+                if (m.Groups[1].Value == tela) return true;
+            return false;
+        }
+
+        // modos de vídeo do scrcpy, do mais rápido ao que funciona em qualquer PC (placa sem driver, máquina virtual, PC antigo)
+        static readonly string[] MODOS_VIDEO = { " --render-driver=direct3d", "", " --render-driver=opengl", " --render-driver=software" };
+
+        // abre o scrcpy com a tela virtual; se ele fechar sozinho (o modo de vídeo não funciona neste PC), tenta o próximo modo
+        Process AbrirTela(string serial, string sargs, StringBuilder sOut, ref int modo, out string tela)
+        {
+            tela = null;
+            for (; modo < MODOS_VIDEO.Length; modo++)
+            {
+                if (modo > 0) Adb.Rodar("-s " + serial + " wait-for-device", 15000);
+                lock (sOut) sOut.Length = 0;
+                Process p = Adb.Iniciar(Path.Combine(pasta, "scrcpy", "scrcpy.exe"), sargs + MODOS_VIDEO[modo], delegate(string l) { lock (sOut) sOut.AppendLine(l); });
+                string t = null;
+                for (int i = 0; i < 80 && t == null; i++)
+                {
+                    Thread.Sleep(250);
+                    string txt; lock (sOut) txt = sOut.ToString();
+                    MatchCollection mc = Regex.Matches(txt, "New display.*id=(\\d+)");
+                    if (mc.Count > 0) t = mc[mc.Count - 1].Groups[1].Value;
+                    if (p.HasExited) break;
+                }
+                // a janela do scrcpy abre depois da tela virtual: espera um pouco para ver se ela ficou de pé
+                if (t != null) for (int i = 0; i < 12 && !p.HasExited; i++) Thread.Sleep(250);
+                if (t != null && !p.HasExited)
+                {
+                    tela = t;
+                    if (cfg.Int("modo_video", 0) != modo) { cfg.Set("modo_video", modo); cfg.Salvar(); }
+                    if (modo > 0) Log("Modo de vídeo compatível com este PC ativado.");
+                    return p;
+                }
+                string saida; lock (sOut) saida = sOut.ToString().Trim();
+                Registrar("scrcpy fechou (modo " + modo + "):\r\n" + saida);
+                if (modo + 1 < MODOS_VIDEO.Length) Log("A tela não ficou aberta neste PC; tentando outro modo de vídeo...");
+            }
+            return null;
         }
 
         void Sessao(Dispositivo ap, Opc o)
@@ -810,41 +860,17 @@ namespace XerifeDesk
                 string sargs = "-s " + serial + " --new-display=" + res + "/" + dpiTela + " --no-vd-system-decorations --window-title=\"Xerife Desk\" " +
                     "--mouse-bind=++++:bhsn --shortcut-mod=rctrl --stay-awake --gamepad=uhid --max-fps=" + fps +
                     " --video-codec=h264 --video-bit-rate=" + taxa + " --video-codec-options=latency:int=0,priority:int=0,max-bframes:int=0" +
-                    " --video-buffer=0 --audio-buffer=40 --render-driver=direct3d" +
+                    " --video-buffer=0 --audio-buffer=40" +
                     " --display-ime-policy=local --keyboard=uhid";
                 if (o.P.SemMipmaps) sargs += " --no-mipmaps";
                 if (o.P.AudioBaixo) sargs += " --audio-bit-rate=64K";
                 if (o.Cheia) sargs += " --fullscreen";
                 if (o.Som) sargs += " --audio-dup";
                 if (o.MouseJogo) sargs += " --mouse=uhid";
-                scr = Adb.Iniciar(Path.Combine(pasta, "scrcpy", "scrcpy.exe"), sargs, delegate(string l) { lock (sOut) sOut.AppendLine(l); });
-                string tela = null;
-                for (int i = 0; i < 80 && tela == null; i++)
-                {
-                    Thread.Sleep(250);
-                    string txt; lock (sOut) txt = sOut.ToString();
-                    MatchCollection mc = Regex.Matches(txt, "New display.*id=(\\d+)");
-                    if (mc.Count > 0) tela = mc[mc.Count - 1].Groups[1].Value;
-                    if (scr.HasExited) break;
-                }
-                if (tela == null && scr.HasExited)
-                {
-                    string txt0; lock (sOut) txt0 = sOut.ToString();
-                    Registrar("scrcpy saiu: " + txt0);
-                    Log("A tela não abriu de primeira; tentando de novo no modo de vídeo compatível...");
-                    lock (sOut) sOut.Length = 0;
-                    Adb.Rodar("-s " + serial + " wait-for-device", 15000);
-                    scr = Adb.Iniciar(Path.Combine(pasta, "scrcpy", "scrcpy.exe"), sargs.Replace(" --render-driver=direct3d", ""), delegate(string l) { lock (sOut) sOut.AppendLine(l); });
-                    for (int i = 0; i < 80 && tela == null; i++)
-                    {
-                        Thread.Sleep(250);
-                        string txt; lock (sOut) txt = sOut.ToString();
-                        MatchCollection mc = Regex.Matches(txt, "New display.*id=(\\d+)");
-                        if (mc.Count > 0) tela = mc[mc.Count - 1].Groups[1].Value;
-                        if (scr.HasExited) break;
-                    }
-                }
-                if (tela == null)
+                int modoVideo = Math.Max(0, Math.Min(MODOS_VIDEO.Length - 1, cfg.Int("modo_video", 0)));
+                string tela;
+                scr = AbrirTela(serial, sargs, sOut, ref modoVideo, out tela);
+                if (scr == null)
                 {
                     string txt; lock (sOut) txt = sOut.ToString().Trim();
                     string[] ls = txt.Replace("\r", "").Split('\n'); int ini = Math.Max(0, ls.Length - 12);
@@ -878,12 +904,36 @@ namespace XerifeDesk
                 bool apareceu = false;
                 for (int tent = 0; tent < 4 && !apareceu; tent++)
                 {
-                    if (tent > 0) { Desbloqueado(serial); Log("A área de trabalho ainda não apareceu; abrindo de novo..."); }
+                    if (tent > 0)
+                    {
+                        Desbloqueado(serial);
+                        if (scr.HasExited && modoVideo + 1 < MODOS_VIDEO.Length)
+                        {
+                            // o scrcpy fechou depois de criar a tela (modo de vídeo ruim neste PC): reabre no próximo modo
+                            string sx; lock (sOut) sx = sOut.ToString().Trim();
+                            Registrar("scrcpy fechou depois de abrir a tela:\r\n" + sx);
+                            modoVideo++;
+                            string nova; Process p2 = AbrirTela(serial, sargs, sOut, ref modoVideo, out nova);
+                            if (p2 == null) break;
+                            scr = p2; tela = nova; telaAtual = nova;
+                            string tid = nova; Process sp = p2;
+                            UI(delegate { lblUsoTela.Text = "tela " + tid + "  (" + res + ", " + o.P.Dpi + " dpi, " + fps + " fps" + (o.P.Leve ? ", modo leve" : "") + ")"; });
+                            Invoke(new MethodInvoker(delegate { if (trava != null) { trava.Tela = int.Parse(tid); trava.Scr = sp; } }));
+                        }
+                        Log("A área de trabalho ainda não apareceu; abrindo de novo...");
+                    }
                     string ra = Adb.Shell(serial, "am start --display " + tela + " --windowingMode 1 -n " + PAC + "/.Desk --es token " + token, 12000);
-                    if (tent > 0) Registrar("am start: " + ra.Trim());
-                    for (int k = 0; k < 10 && !apareceu; k++) { Thread.Sleep(500); apareceu = DeskNaTela(serial, tela); }
+                    Registrar("am start (tentativa " + (tent + 1) + ", tela " + tela + "): " + ra.Trim());
+                    if (ra.IndexOf("Error") >= 0 && tent >= 1)
+                        ra = Adb.Shell(serial, "am start --display " + tela + " -n " + PAC + "/.Desk --es token " + token, 12000);
+                    for (int k = 0; k < 10 && !apareceu; k++) { Thread.Sleep(500); apareceu = DeskNaTela(serial, tela); if (scr.HasExited) break; }
                 }
-                if (!apareceu) Log("Não consegui confirmar a área de trabalho na tela " + tela + ". Se a janela ficar preta, desbloqueie o celular.");
+                if (!apareceu)
+                {
+                    string sx; lock (sOut) sx = sOut.ToString().Trim();
+                    Registrar("Diagnóstico - scrcpy:\r\n" + sx + "\r\nTelas:\r\n" + Adb.Shell(serial, "dumpsys display | grep -E 'mDisplayId|mBaseDisplayInfo'", 10000));
+                    Log("Não consegui confirmar a área de trabalho na tela " + tela + ". Se a janela ficar preta, desbloqueie o celular.");
+                }
                 Log("Pronto! Área de trabalho na tela " + tela + ".");
                 // comandos ao motor pelo mesmo canal das teclas: modo leve e teclado brasileiro
                 Thread.Sleep(1500);

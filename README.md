@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/vers%C3%A3o-0.4.1-8B6CFF?style=for-the-badge" alt="Versão 0.4.1">
+  <img src="https://img.shields.io/badge/vers%C3%A3o-0.4.2-8B6CFF?style=for-the-badge" alt="Versão 0.4.2">
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 10 ou mais novo">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-2B2B2B?style=for-the-badge&logo=windows" alt="Windows 10 e 11">
   <img src="https://img.shields.io/badge/idioma-pt--BR-34C759?style=for-the-badge" alt="Português do Brasil">
