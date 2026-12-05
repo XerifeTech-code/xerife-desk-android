@@ -1,0 +1,29 @@
+XERIFE DESK - use o celular Android como um PC no monitor
+=========================================================
+
+O que tem nesta pasta
+- XerifeDesk.exe ... o programa do PC (abra este).
+- XerifeDesk.apk ... o app do celular (o programa instala sozinho no celular).
+- scrcpy\ ......... o espelhamento de tela (projeto livre scrcpy, licença Apache 2.0).
+
+Como usar
+1. No celular: ative as Opções do desenvolvedor (toque 7 vezes em "Número da versão")
+   e ligue a "Depuração USB".
+2. Ligue o celular no PC com o cabo USB e aceite o aviso "Permitir depuração USB".
+3. Abra o XerifeDesk.exe, escolha o celular e clique em "Abrir Xerife Desk".
+   Na primeira vez ele instala o app no celular e libera as permissões sozinho.
+4. Depois da primeira vez dá para usar pelo Wi-Fi (aba "Parear por Wi-Fi").
+
+Atalhos
+- Ctrl+1 .......... prende/solta mouse e teclado no Desk (menor atraso nos jogos)
+- Win ............. Launchpad          - Win+A ........ Central de controle
+- Win+setas ....... encaixar janelas   - Alt+Tab ...... trocar de janela
+- F11 ............. tela cheia do app  - Win+K ........ mapa de teclas do jogo
+- Ctrl direito+F .. tela cheia no monitor do PC
+
+Requisitos
+- Windows 10 ou 11 (64 bits).
+- Android 10 ou mais novo (recomendado Android 12+).
+
+Página do projeto: https://github.com/XerifeTech-code/xerife-desk-android
+Criado por Xerife Tech - https://www.youtube.com/@xerifetech

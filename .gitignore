@@ -1,0 +1,14 @@
+# chave de assinatura do APK (nunca publicar)
+assinatura.jks
+assinatura.senha.txt
+# compilados (vão para a página de Releases)
+/XerifeDesk.apk
+/dist/
+/windows/XerifeDesk/
+/windows/XerifeDesk.zip
+# arquivos locais
+/pc/config.json
+/fundos_brutos/
+/gerar_fundos.sh
+/PARA_AJUDANTES.md
+*.log

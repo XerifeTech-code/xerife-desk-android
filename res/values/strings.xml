@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desc_teclas">Lê o teclado só para os atalhos da área de trabalho (Win, Win+setas, Alt+Tab) e para o mapa de teclas dos jogos. Nada é guardado nem enviado.</string>
+</resources>

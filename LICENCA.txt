@@ -1,0 +1,21 @@
+Xerife Desk — Licença de uso
+Copyright (c) 2026 Xerife Tech · youtube.com/@xerifetech
+
+O Xerife Desk (programa do Windows e app do Android) é GRATUITO.
+
+Você pode:
+  • usar em quantos computadores e celulares quiser, em casa ou no trabalho;
+  • compartilhar o instalador, a versão portátil ou o APK, sem modificar os arquivos,
+    desde que mantenha o crédito "Criado por Xerife Tech".
+
+Você não pode:
+  • vender o Xerife Desk, cobrar por ele ou incluí-lo em pacotes pagos;
+  • distribuir versões modificadas como se fossem a original.
+
+O programa é fornecido "como está", sem garantias de qualquer tipo. O autor não se
+responsabiliza por danos decorrentes do uso.
+
+Componentes de terceiros incluídos no download do Windows:
+  • scrcpy (Genymobile) — licença Apache 2.0, texto completo em scrcpy\LICENSE.txt;
+  • Android Debug Bridge (adb), FFmpeg e SDL, distribuídos junto com o scrcpy,
+    cada um sob a própria licença.
