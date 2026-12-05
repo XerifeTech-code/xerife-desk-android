@@ -125,6 +125,7 @@ public final class Motor {
             case "MIN": return minimizar(Integer.parseInt(p[1]));
             case "MAX": return maximizar(Integer.parseInt(p[1]), rect(p, 2));
             case "LIMITES": return limites(Integer.parseInt(p[1]), rect(p, 2));
+            case "CHEIA": return cheia(Integer.parseInt(p[1]), p.length >= 6 ? rect(p, 2) : null);
             case "FECHAR":
                 call(atm, "removeTask", Integer.parseInt(p[1]));
                 return "OK";
@@ -277,6 +278,18 @@ public final class Motor {
         organizador.getClass().getMethod("applyTransaction", w).invoke(organizador, wct);
     }
 
+    /** mudança de tamanho/modo: no Android 14+ precisa ir como transição, senão o app continua desenhando no tamanho antigo */
+    static void aplicarMudanca(Object wct) throws Exception {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            try {
+                Class<?> w = Class.forName("android.window.WindowContainerTransaction");
+                organizador.getClass().getMethod("startNewTransition", int.class, w).invoke(organizador, 6 /* TRANSIT_CHANGE */, wct);
+                return;
+            } catch (Exception e) { /* aparelho sem transições: jeito antigo */ }
+        }
+        aplicar(wct);
+    }
+
     static Object fichaDe(int id) throws Exception {
         Object t = info(id);
         return t == null ? null : campo(t, "token");
@@ -320,12 +333,59 @@ public final class Motor {
     }
 
     static String limites(int id, Rect r) throws Exception {
-        Object tk = fichaDe(id);
-        if (tk == null) return "ERRO sem janela";
+        Object t = info(id);
+        if (t == null) return "ERRO sem janela";
+        Object tk = campo(t, "token");
         Object wct = novaTransacao();
+        // saindo da tela cheia de verdade: volta a ser janela livre antes de ganhar o tamanho
+        if (modoDe(t) == 1) {
+            // em dois passos: o Android devolve a posição antiga ao sair da tela cheia e só depois aceita a nova
+            Object volta = novaTransacao();
+            call(volta, "setWindowingMode", tk, 5);
+            aplicarMudanca(volta);
+        }
         call(wct, "setBounds", tk, r);
         call(wct, "reorder", tk, true);
-        aplicar(wct);
+        aplicarMudanca(wct);
+        minimizadas.remove(id);
+        return "OK";
+    }
+
+    static int modoDe(Object t) {
+        try {
+            Object wc = campo(campo(t, "configuration"), "windowConfiguration");
+            return (Integer) call(wc, "getWindowingMode");
+        } catch (Exception e) { return 0; }
+    }
+
+    /** CHEIA id [l t r b] : tela cheia de verdade, preenchendo tudo (inclusive apps como a Play Store).
+     *  Se o Android pôs a barra de navegação dele nesta tela (ex.: Android 13 no modo computador), a janela esticada
+     *  deixaria uma faixa preta embaixo: aí o app vai para o modo tela inteira do Android. Senão, a janela é esticada
+     *  na tela toda (no Android 15 da Samsung o modo tela inteira deixa o app no tamanho antigo).
+     *  LIMITES/MAX depois devolvem à janela livre. */
+    static final Map<Integer, Boolean> barraNaTela = new java.util.concurrent.ConcurrentHashMap<>();
+    static boolean temBarraDoSistema(int disp) {
+        Boolean b = barraNaTela.get(disp);
+        if (b == null) {
+            b = exec("dumpsys window windows | grep -c 'NavigationBar" + disp + "}'").trim().matches("[1-9][0-9]*");
+            barraNaTela.put(disp, b);
+        }
+        return b;
+    }
+
+    static String cheia(int id, Rect tela) throws Exception {
+        Object t = info(id);
+        if (t == null) return "ERRO sem janela";
+        Object d = campo(t, "displayId");
+        int disp = d == null ? 0 : (Integer) d;
+        if (tela != null && !temBarraDoSistema(disp)) return limites(id, tela);
+        Object tk = campo(t, "token");
+        Object wct = novaTransacao();
+        call(wct, "setWindowingMode", tk, 1);
+        call(wct, "setBounds", tk, new Rect());
+        call(wct, "reorder", tk, true);
+        aplicarMudanca(wct);
+        try { call(atm, "setFocusedTask", id); } catch (Exception ignored) {}
         minimizadas.remove(id);
         return "OK";
     }

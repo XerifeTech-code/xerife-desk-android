@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versao": "0.4",
-  "novidades": "jogos sem atraso, tela cheia (F11), escala de 100% a 200% e Modo desempenho",
+  "versionCode": 7,
+  "versao": "0.4.3",
+  "novidades": "tela cheia (F11) preenchendo a tela toda em qualquer app, inclusive a Play Store, e janelas mudando de tamanho certinho no Android 14 e 15",
   "link": "https://github.com/XerifeTech-code/xerife-desk-android/releases/latest"
 }

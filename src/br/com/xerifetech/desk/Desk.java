@@ -326,7 +326,7 @@ public final class Desk extends Activity implements MotorCliente.Ouvinte {
         if (j == null) return;
         boolean ia = !cheia(j);
         MotorCliente.frente(j.id);
-        if (ia) { antesCheia.put(j.id, new Rect(j.limites)); MotorCliente.limites(j.id, telaInteira()); }
+        if (ia) { antesCheia.put(j.id, new Rect(j.limites)); MotorCliente.cheia(j.id, telaInteira()); }
         else {
             // volta ao tamanho de antes; se o app já abriu em tela inteira, fica maximizado com a barra
             Rect a = antesCheia.remove(j.id);
@@ -1126,7 +1126,7 @@ public final class Desk extends Activity implements MotorCliente.Ouvinte {
                 if (motor) for (MotorCliente.Janela j : janelas) if (!j.minimizada) MotorCliente.minimizar(j.id);
                 if (!motor) iniciar(new Intent(this, Desk.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), null);
                 break;
-            case ACAO_MAXIMIZAR: if (f != null && motor) MotorCliente.maximizar(f.id, cheia(f) ? telaInteira() : areaUtil()); else semMotor(); break;
+            case ACAO_MAXIMIZAR: if (f != null && motor) { if (cheia(f)) telaCheia(f); else MotorCliente.maximizar(f.id, areaUtil()); } else semMotor(); break;
             case ACAO_TELA_CHEIA: if (f != null && motor) telaCheia(f); else semMotor(); break;
             case ACAO_MINIMIZAR: if (f != null && motor) MotorCliente.minimizar(f.id); else semMotor(); break;
             case ACAO_ESQUERDA: if (f != null && motor) MotorCliente.limites(f.id, limitesPara(J_ESQ)); else semMotor(); break;

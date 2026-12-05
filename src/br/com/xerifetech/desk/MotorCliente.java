@@ -283,6 +283,7 @@ final class MotorCliente {
     static void minimizar(int id) { mandar("MIN " + id); agitar(); }
     static void fechar(int id) { mandar("FECHAR " + id); agitar(); }
     static void maximizar(int id, Rect a) { mandar("MAX " + id + " " + a.left + " " + a.top + " " + a.right + " " + a.bottom); agitar(); }
+    static void cheia(int id, Rect a) { mandar("CHEIA " + id + " " + a.left + " " + a.top + " " + a.right + " " + a.bottom); agitar(); }
     static void limites(int id, Rect a) { mandar("LIMITES " + id + " " + a.left + " " + a.top + " " + a.right + " " + a.bottom); agitar(); }
 
     private MotorCliente() {}
