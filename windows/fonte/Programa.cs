@@ -46,6 +46,7 @@ namespace XerifeDesk
                     Environment.SetEnvironmentVariable("PATH", sc + ";" + Environment.GetEnvironmentVariable("PATH"));
                     if (File.Exists(adb)) Environment.SetEnvironmentVariable("ADB", adb);
                 }
+                if (File.Exists(adb)) Janela.FecharOutrosAdb(adb);
                 if (args.Length >= 2 && args[0] == "--listar")
                 {
                     StringBuilder sb = new StringBuilder();
@@ -85,6 +86,23 @@ namespace XerifeDesk
         Process scr, motor; Trava trava; NotifyIcon bandeja; Thread sessao;
         string autoSerial; int encerrarApos; string capturaArq, capturaPg; bool autoFeito;
         Dispositivo atual; Process rec; string recArq, telaAtual, serialAtual, pastaBalao; volatile bool parandoRec; ContextMenuStrip menuBandeja; ToolStripMenuItem miGravar;
+
+        // outro programa com um adb de versão diferente (Android Studio, outros espelhadores) derruba a conexão do nosso a cada
+        // comando ("server version doesn't match"): fecha esses adb antes de começar
+        public static void FecharOutrosAdb(string nosso)
+        {
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("adb"))
+                {
+                    string caminho = null;
+                    try { caminho = p.MainModule.FileName; } catch { }
+                    if (caminho != null && string.Equals(Path.GetFullPath(caminho), Path.GetFullPath(nosso), StringComparison.OrdinalIgnoreCase)) continue;
+                    try { p.Kill(); p.WaitForExit(3000); Registrar("Fechei outro adb que atrapalhava a conexão: " + (caminho ?? "pid " + p.Id)); } catch { }
+                }
+            }
+            catch { }
+        }
 
         static readonly object trLog = new object();
         public static void Registrar(string t)
@@ -616,6 +634,45 @@ namespace XerifeDesk
             return (bool)Invoke(new Func<bool>(delegate { return MessageBox.Show(this, texto, "Xerife Desk", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes; }));
         }
 
+        // acorda a tela e espera o celular ficar desbloqueado (com o celular bloqueado o Android não mostra o Desk na tela do monitor)
+        void Desbloqueado(string serial)
+        {
+            Adb.Shell(serial, "input keyevent 224", 6000);   // acordar
+            Adb.Shell(serial, "wm dismiss-keyguard", 6000);  // tira a tela de bloqueio sem senha
+            bool avisou = false;
+            for (int i = 0; i < 120; i++)   // até 2 minutos
+            {
+                if (!Bloqueado(serial)) { if (avisou) Log("Celular desbloqueado."); return; }
+                if (!avisou)
+                {
+                    avisou = true;
+                    Passo("Desbloqueie o celular para abrir a área de trabalho...");
+                    UI(delegate { Status("Desbloqueie a tela do celular.", Cor.Amarelo); if (bandeja != null) bandeja.ShowBalloonTip(5000, "Xerife Desk", "Desbloqueie a tela do celular para abrir a área de trabalho.", ToolTipIcon.Info); });
+                }
+                Thread.Sleep(1000);
+                if (i % 10 == 9) Adb.Shell(serial, "input keyevent 224", 6000);
+            }
+            Log("O celular continua bloqueado; abrindo assim mesmo.");
+        }
+
+        static bool Bloqueado(string serial)
+        {
+            string w = Adb.Shell(serial, "dumpsys window | grep -E 'mDreamingLockscreen|isKeyguardShowing|mShowingLockscreen|KeyguardShowing'", 8000);
+            if (Regex.IsMatch(w, "(mDreamingLockscreen|isKeyguardShowing|mShowingLockscreen|KeyguardShowing)=true")) return true;
+            string t = Adb.Shell(serial, "dumpsys power | grep -E 'mWakefulness='", 6000);
+            return t.IndexOf("Asleep") >= 0 || t.IndexOf("Dozing") >= 0;
+        }
+
+        static bool DeskNaTela(string serial, string tela)
+        {
+            string a = Adb.Shell(serial, "dumpsys activity activities | grep -E 'Display #|ResumedActivity|topResumedActivity|Hist  #'", 10000);
+            int i = a.IndexOf("Display #" + tela + " ");
+            if (i < 0) return false;
+            int f = a.IndexOf("Display #", i + 10);
+            string bloco = f > 0 ? a.Substring(i, f - i) : a.Substring(i);
+            return bloco.IndexOf(PAC + "/.Desk") >= 0;
+        }
+
         void Sessao(Dispositivo ap, Opc o)
         {
             string serial = ap.Serial; string erroFinal = null, detFinal = null;
@@ -703,26 +760,8 @@ namespace XerifeDesk
 
                 if (reiniciar)
                 {
-                    Log("Primeira vez neste celular: o modo janela do Android só vale depois de reiniciar.");
-                    if (Sim("O modo janela do Android só passa a valer depois de reiniciar o celular.\r\n\r\nReiniciar o celular agora?"))
-                    {
-                        Passo("Reiniciando o celular...");
-                        Adb.Rodar("-s " + serial + " reboot", 10000); Thread.Sleep(5000);
-                        if (serial.IndexOf(':') >= 0)
-                        {
-                            for (int i = 0; i < 60; i++)
-                            {
-                                Thread.Sleep(3000); Adb.Rodar("connect " + serial, 6000);
-                                if (Adb.Shell(serial, "getprop sys.boot_completed", 6000).Trim() == "1") break;
-                            }
-                        }
-                        else
-                        {
-                            Adb.Rodar("-s " + serial + " wait-for-device", 180000);
-                            for (int i = 0; i < 90; i++) { if (Adb.Shell(serial, "getprop sys.boot_completed", 6000).Trim() == "1") break; Thread.Sleep(2000); }
-                        }
-                        Thread.Sleep(4000);
-                    }
+                    // não reinicia no meio: o Desk abre agora; as janelas livres dos apps passam a valer na próxima vez que o celular reiniciar
+                    Log("Primeira vez neste celular: o Desk abre agora. As janelas livres dos apps passam a valer depois que o celular reiniciar (quando você quiser).");
                 }
 
                 // 4. motor de janelas
@@ -762,6 +801,7 @@ namespace XerifeDesk
                         Log("Celular com " + (memKb / 1024) + " MB: tela limitada a 1600x900 para responder mais rápido.");
                     }
                 }
+                Desbloqueado(serial);
                 Passo("Abrindo a tela " + res + " (" + dpiTela + " dpi, " + fps + " fps, " + taxa + "bps)...");
                 Log(o.PerfilTxt);
                 if (serial.Contains(":")) Log("Ligado pelo Wi-Fi: para jogar com o menor atraso, use o cabo USB.");
@@ -786,6 +826,23 @@ namespace XerifeDesk
                     MatchCollection mc = Regex.Matches(txt, "New display.*id=(\\d+)");
                     if (mc.Count > 0) tela = mc[mc.Count - 1].Groups[1].Value;
                     if (scr.HasExited) break;
+                }
+                if (tela == null && scr.HasExited)
+                {
+                    string txt0; lock (sOut) txt0 = sOut.ToString();
+                    Registrar("scrcpy saiu: " + txt0);
+                    Log("A tela não abriu de primeira; tentando de novo no modo de vídeo compatível...");
+                    lock (sOut) sOut.Length = 0;
+                    Adb.Rodar("-s " + serial + " wait-for-device", 15000);
+                    scr = Adb.Iniciar(Path.Combine(pasta, "scrcpy", "scrcpy.exe"), sargs.Replace(" --render-driver=direct3d", ""), delegate(string l) { lock (sOut) sOut.AppendLine(l); });
+                    for (int i = 0; i < 80 && tela == null; i++)
+                    {
+                        Thread.Sleep(250);
+                        string txt; lock (sOut) txt = sOut.ToString();
+                        MatchCollection mc = Regex.Matches(txt, "New display.*id=(\\d+)");
+                        if (mc.Count > 0) tela = mc[mc.Count - 1].Groups[1].Value;
+                        if (scr.HasExited) break;
+                    }
                 }
                 if (tela == null)
                 {
@@ -818,7 +875,15 @@ namespace XerifeDesk
                     if (bandeja != null) bandeja.ShowBalloonTip(5000, "Xerife Desk", "Dica: " + at.Texto() + " prende mouse e teclado no Desk.\r\n" + o.PerfilTxt, ToolTipIcon.Info);
                 }));
 
-                Adb.Shell(serial, "am start --display " + tela + " --windowingMode 1 -n " + PAC + "/.Desk --es token " + token, 12000);
+                bool apareceu = false;
+                for (int tent = 0; tent < 4 && !apareceu; tent++)
+                {
+                    if (tent > 0) { Desbloqueado(serial); Log("A área de trabalho ainda não apareceu; abrindo de novo..."); }
+                    string ra = Adb.Shell(serial, "am start --display " + tela + " --windowingMode 1 -n " + PAC + "/.Desk --es token " + token, 12000);
+                    if (tent > 0) Registrar("am start: " + ra.Trim());
+                    for (int k = 0; k < 10 && !apareceu; k++) { Thread.Sleep(500); apareceu = DeskNaTela(serial, tela); }
+                }
+                if (!apareceu) Log("Não consegui confirmar a área de trabalho na tela " + tela + ". Se a janela ficar preta, desbloqueie o celular.");
                 Log("Pronto! Área de trabalho na tela " + tela + ".");
                 // comandos ao motor pelo mesmo canal das teclas: modo leve e teclado brasileiro
                 Thread.Sleep(1500);
